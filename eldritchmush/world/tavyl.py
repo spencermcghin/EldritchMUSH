@@ -157,9 +157,16 @@ MAX_LOG = 20
 def new_table(players, stake=1):
     """Initialize a fresh Tavyl game state for the given player dbrefs."""
     deck = build_fate_deck(len(players))
+    # Deal opening hands from the action cards only, then shuffle Pestilence
+    # into what is left. It only resolves when drawn and can't be played, so
+    # one dealt into a hand sat there for good and the round never ended.
+    plague = [c for c in deck if c == PESTILENCE]
+    deck = [c for c in deck if c != PESTILENCE]
     hands = {}
     for p in players:
         hands[p] = [BONESMAN] + [deck.pop() for _ in range(INITIAL_HAND_SIZE)]
+    deck.extend(plague)
+    random.shuffle(deck)
     return {
         "players": list(players),
         "hands": hands,
