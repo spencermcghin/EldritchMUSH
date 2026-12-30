@@ -700,9 +700,8 @@ class CmdEquip(Command):
                 if item.db.hand_slot and not self.caller.db.hand_slot:
                     self.caller.db.hand_slot.append(item)
 
-                    # Add extra points from indomitable if armor still has material_value
-                    if item.db.resist > 0:
-                        self.caller.db.resist += item.db.resist
+                    from world import equip_bonuses
+                    equip_bonuses.add_flat_stats(self.caller, item)
 
                     self.msg(f"You don {item.key}.")
                     self.caller.location.msg_contents(f"|025{self.caller.key} equips their {item.key}.|n")
@@ -711,9 +710,8 @@ class CmdEquip(Command):
                 elif item.db.foot_slot and not self.caller.db.foot_slot:
                     self.caller.db.foot_slot.append(item)
 
-                    # Add extra points from indomitable if armor still has material_value
-                    if item.db.resist:
-                        self.caller.db.resist += item.db.resist
+                    from world import equip_bonuses
+                    equip_bonuses.add_flat_stats(self.caller, item)
 
                     self.msg(f"You don {item.key}.")
                     self.caller.location.msg_contents(f"|025{self.caller.key} equips their {item.key}.|n")
@@ -740,8 +738,8 @@ class CmdEquip(Command):
                 elif item.db.clothing_slot and not self.caller.db.clothing_slot:
                     self.caller.db.clothing_slot.append(item)
 
-                    if item.db.influential:
-                        self.caller.db.influential += item.db.influential
+                    from world import equip_bonuses
+                    equip_bonuses.add_flat_stats(self.caller, item)
 
                     self.msg(f"You put on the {item.key}.")
 
@@ -749,8 +747,8 @@ class CmdEquip(Command):
                 elif item.db.cloak_slot and not self.caller.db.cloak_slot:
                     self.caller.db.cloak_slot.append(item)
 
-                    if item.db.espionage:
-                        self.caller.db.espionage += item.db.espionage
+                    from world import equip_bonuses
+                    equip_bonuses.add_flat_stats(self.caller, item)
 
                     self.msg(f"You put on the {item.key}.")
 
@@ -879,6 +877,8 @@ class CmdUnequip(Command):
         item = self.caller.search(self.item, location=self.caller)
 
         if item:
+            from world import equip_bonuses
+
             # Check if item is twohanded and is held.
             if item.db.twohanded and (item in self.right_slot):
                 self.right_slot.remove(item)
@@ -888,7 +888,7 @@ class CmdUnequip(Command):
             elif self.caller.db.cloak_slot and item in self.caller.db.cloak_slot:
                 # Unequip cloak and remove associated espionage points.
                 self.caller.db.cloak_slot.remove(item)
-                self.caller.db.espionage -= item.db.espionage
+                equip_bonuses.remove_flat_stats(self.caller, item)
 
             elif self.caller.db.arrow_slot and item in self.caller.db.arrow_slot:
                 # Unequip arrows.
@@ -901,7 +901,7 @@ class CmdUnequip(Command):
             elif self.caller.db.clothing_slot and item in self.caller.db.clothing_slot:
                 # Unequip clothing and remove associated influential points.
                 self.caller.db.clothing_slot.remove(item)
-                self.caller.db.influential -= item.db.influential
+                equip_bonuses.remove_flat_stats(self.caller, item)
 
             elif self.caller.db.kit_slot and item in self.caller.db.kit_slot:
                 # Unequip kit.
@@ -910,17 +910,15 @@ class CmdUnequip(Command):
             elif self.caller.db.hand_slot and item in self.caller.db.hand_slot:
                 # Unequip gloves and remove associated resists.
                 self.caller.db.hand_slot.remove(item)
-                self.caller.db.resist -= item.db.resist
+                equip_bonuses.remove_flat_stats(self.caller, item)
 
             elif self.caller.db.foot_slot and item in self.caller.db.foot_slot:
                 # Unequip boots and remove associated resists.
                 self.caller.db.foot_slot.remove(item)
-                self.caller.db.resist -= item.db.resist
+                equip_bonuses.remove_flat_stats(self.caller, item)
 
             # Check to see if right hand is empty.
             elif self.caller.db.body_slot and item in self.caller.db.body_slot:
-                from world import equip_bonuses
-
                 self.caller.db.body_slot.remove(item)
                 # Bank the absorption this piece has left onto the item (never
                 # indomitable, never above material_value), so re-equipping
@@ -935,14 +933,14 @@ class CmdUnequip(Command):
             elif self.right_slot and item in self.right_slot:
                 self.right_slot.remove(item)
 
-                if item.db.damage > 0:
-                    self.caller.db.weapon_level = 0
+                if item.db.damage:
+                    equip_bonuses.recompute_weapon_level(self.caller)
 
             elif self.left_slot and item in self.left_slot:
                 self.left_slot.remove(item)
 
-                if item.db.damage > 0:
-                    self.caller.db.weapon_level = 0
+                if item.db.damage:
+                    equip_bonuses.recompute_weapon_level(self.caller)
 
             else:
                 self.caller.msg(f"|430You aren't carrying a {item}.|n")

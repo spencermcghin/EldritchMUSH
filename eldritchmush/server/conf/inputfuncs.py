@@ -1519,7 +1519,10 @@ def text(session, *args, **kwargs):
                             if target_slot:
                                 slot_val = _get_slot(target_slot)
                                 if slot_val:
-                                    old_item = slot_val[0] if isinstance(slot_val, list) and slot_val else slot_val
+                                    # Slots come back as _SaverList, which is not
+                                    # a list subclass, so isinstance() missed it
+                                    # and no stat or armor was ever taken off.
+                                    old_item = slot_val if hasattr(slot_val, "db") else slot_val[0]
                                     _save_slot(target_slot, [])
                                     # Two-handed: clear both slots
                                     if hasattr(old_item, "db") and getattr(old_item.db, "twohanded", False):
@@ -1527,7 +1530,12 @@ def text(session, *args, **kwargs):
                                         _save_slot("left_slot", [])
                                         puppet.db.weapon_level = 0
                                     elif hasattr(old_item, "db") and getattr(old_item.db, "damage", 0):
-                                        puppet.db.weapon_level = 0
+                                        from world import equip_bonuses
+                                        equip_bonuses.recompute_weapon_level(puppet)
+                                    if hasattr(old_item, "db"):
+                                        from world import equip_bonuses
+                                        equip_bonuses.remove_flat_stats(puppet, old_item)
+                                        equip_bonuses.remove(puppet, old_item)
                                     if hasattr(old_item, "db") and getattr(old_item.db, "is_armor", False):
                                         from world import equip_bonuses
                                         equip_bonuses.doff_armor(puppet, old_item)
@@ -1554,8 +1562,11 @@ def text(session, *args, **kwargs):
                                                     if item in ov:
                                                         ov.remove(item)
                                                         _save_slot(other, ov)
+                                            from world import equip_bonuses
                                             if getattr(item.db, "damage", 0):
-                                                puppet.db.weapon_level = 0
+                                                equip_bonuses.recompute_weapon_level(puppet)
+                                            equip_bonuses.remove_flat_stats(puppet, item)
+                                            equip_bonuses.remove(puppet, item)
                                             if getattr(item.db, "is_armor", False):
                                                 from world import equip_bonuses
                                                 equip_bonuses.doff_armor(puppet, item)
@@ -1652,15 +1663,19 @@ def text(session, *args, **kwargs):
                             # Auto-unequip whatever is in the target slot
                             old_items = _get_slot(slot)
                             if old_items:
-                                old = old_items[0] if isinstance(old_items, list) else old_items
+                                old = old_items if hasattr(old_items, "db") else old_items[0]  # _SaverList, see unequip
                                 session.msg(text=f"You unequip {getattr(old, 'key', str(old))}.")
                                 if getattr(old, "db", None) and getattr(old.db, "twohanded", False):
                                     _save_slot("right_slot", [])
                                     _save_slot("left_slot", [])
                                 else:
                                     _save_slot(slot, [])
-                                if hasattr(old, "db") and getattr(old.db, "damage", 0):
-                                    puppet.db.weapon_level = 0
+                                if hasattr(old, "db"):
+                                    from world import equip_bonuses
+                                    if getattr(old.db, "damage", 0):
+                                        equip_bonuses.recompute_weapon_level(puppet)
+                                    equip_bonuses.remove_flat_stats(puppet, old)
+                                    equip_bonuses.remove(puppet, old)
                                 if hasattr(old, "db") and getattr(old.db, "is_armor", False):
                                     # Bank remaining absorption on the piece
                                     # coming off — see equip_bonuses.
@@ -1682,6 +1697,9 @@ def text(session, *args, **kwargs):
                                 _save_slot(slot, [item])
 
                             # Update derived stats
+                            from world import equip_bonuses
+                            equip_bonuses.add_flat_stats(puppet, item)
+                            equip_bonuses.apply(puppet, item)
                             if getattr(idb, "damage", 0):
                                 from commands import combat
                                 h = combat.Helper(puppet)

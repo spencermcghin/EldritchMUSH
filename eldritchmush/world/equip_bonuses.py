@@ -335,6 +335,72 @@ def is_equipped(character, item):
     return False
 
 
+# Gloves/boots, clothing and cloaks carry a flat stat on the item itself.
+_FLAT_STAT_BY_SLOT = {
+    "hand_slot": "resist",
+    "foot_slot": "resist",
+    "clothing_slot": "influential",
+    "cloak_slot": "espionage",
+}
+
+
+def add_flat_stats(character, item):
+    """Grant the flat stat of a worn item and record exactly what was added.
+
+    The record lives in db.equip_flat_stats[item id]. Every equip path (text
+    and web) calls this, and every removal path calls remove_flat_stats, so
+    a removal can only take back what an equip really gave.
+    """
+    remove_flat_stats(character, item)  # never stack the same item twice
+    applied = {}
+    for slot, stat in _FLAT_STAT_BY_SLOT.items():
+        if item not in (character.attributes.get(slot, default=None) or []):
+            continue
+        delta = _int(item.attributes.get(stat, default=0))
+        if delta:
+            character.attributes.add(
+                stat, _int(character.attributes.get(stat, default=0)) + delta)
+            applied[stat] = delta
+    if applied:
+        store = dict(character.attributes.get("equip_flat_stats", default=None) or {})
+        store[str(item.id)] = applied
+        character.attributes.add("equip_flat_stats", store)
+    return applied
+
+
+def remove_flat_stats(character, item):
+    """Take back what add_flat_stats recorded for `item`, if anything.
+
+    Gear put on before this record existed has no entry. Nothing is
+    subtracted for it, because the web client never granted the stat and
+    guessing would cost those players a point they had earned.
+    """
+    store = dict(character.attributes.get("equip_flat_stats", default=None) or {})
+    applied = store.pop(str(item.id), None)
+    if not applied:
+        return {}
+    applied = dict(applied)
+    for stat, delta in applied.items():
+        character.attributes.add(
+            stat, _int(character.attributes.get(stat, default=0)) - _int(delta))
+    character.attributes.add("equip_flat_stats", store)
+    return applied
+
+
+def recompute_weapon_level(character):
+    """Set db.weapon_level from the weapon still in hand, or 0 if none."""
+    from commands.combat import Helper
+    level = 0
+    for slot in ("right_slot", "left_slot"):
+        held = character.attributes.get(slot, default=None) or []
+        weapon = next((w for w in held if w and w.db.damage), None)
+        if weapon:
+            level = Helper(character).weaponValue(weapon.db.level)
+            break
+    character.db.weapon_level = level
+    return level
+
+
 def force_unequip(character, item):
     """Remove `item` from every slot and reverse the stats it granted.
 
@@ -360,24 +426,14 @@ def force_unequip(character, item):
 
     # Weapon bonus is derived from whatever is left in hand.
     if idb is not None and (getattr(idb, "damage", 0) or getattr(idb, "twohanded", False)):
-        character.db.weapon_level = 0
+        recompute_weapon_level(character)
 
     # Armor: bank remaining absorption on the piece, then clear the pool.
     if _is_armor(item):
         doff_armor(character, item)
 
-    # Gloves / boots carry a flat resist that the equip path added directly.
-    if idb is not None and getattr(idb, "resist", 0):
-        current = getattr(character.db, "resist", 0) or 0
-        character.db.resist = max(0, current - (getattr(idb, "resist", 0) or 0))
-
-    # Clothing / cloak influence and espionage, same pattern.
-    if idb is not None and getattr(idb, "influential", 0):
-        current = getattr(character.db, "influential", 0) or 0
-        character.db.influential = max(0, current - (getattr(idb, "influential", 0) or 0))
-    if idb is not None and getattr(idb, "espionage", 0):
-        current = getattr(character.db, "espionage", 0) or 0
-        character.db.espionage = max(0, current - (getattr(idb, "espionage", 0) or 0))
+    # Gloves, boots, clothing, cloak: take back only what equip recorded.
+    remove_flat_stats(character, item)
 
     # Reverse any prototype-declared equip_bonus deltas.
     try:
